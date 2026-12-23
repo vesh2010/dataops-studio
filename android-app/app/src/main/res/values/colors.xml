@@ -1,0 +1,8 @@
+<resources>
+    <color name="ic_launcher_background">#0F766E</color>
+    <color name="emerald_primary">#0F766E</color>
+    <color name="azure_accent">#0284C7</color>
+    <color name="amber_warn">#D97706</color>
+    <color name="oled_bg">#0A0E13</color>
+    <color name="daylight_bg">#F4F6F8</color>
+</resources>

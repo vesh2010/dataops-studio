@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Emerald-Azure-Amber stylized pipeline emblem (strictly non-purple) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,33 L46,33 C48.2,33 50,34.8 50,37 L50,43 C50,45.2 48.2,47 46,47 L30,47 C27.8,47 26,45.2 26,43 L26,37 C26,34.8 27.8,33 30,33 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M62,33 L78,33 C80.2,33 82,34.8 82,37 L82,43 C82,45.2 80.2,47 78,47 L62,47 C59.8,47 58,45.2 58,43 L58,37 C58,34.8 59.8,33 62,33 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M38,61 L70,61 C72.2,61 74,62.8 74,65 L74,73 C74,75.2 72.2,77 70,77 L38,77 C35.8,77 34,75.2 34,73 L34,65 C34,62.8 35.8,61 38,61 Z" />
+    <path
+        android:strokeColor="#A7F3D0"
+        android:strokeLineCap="round"
+        android:strokeWidth="3"
+        android:pathData="M50,40 L58,40 M38,47 L46,61 M70,47 L62,61" />
+</vector>

@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en" data-theme="daylight">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f766e" />
+  <title>DataOps Studio — SQL &amp; Python Lab (500 Problems · 200 Courses)</title>
+  <!--__STYLE_TAG__-->
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <button id="btn-toggle-sidebar" class="btn btn-sm" title="Toggle Sidebar (Alt+B)">☰</button>
+      <div class="brand">
+        <div class="brand-mark">DO</div>
+        <span class="brand-title">DataOps<span class="brand-extra"> Studio</span></span>
+        <span class="brand-sub">500 Labs · 200 Courses</span>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-view="arena">Arena</button>
+      <button class="nav-tab" data-view="playground">Sandbox</button>
+      <button class="nav-tab" data-view="catalog">Catalog</button>
+      <button class="nav-tab" data-view="course">Courses<span class="tab-extra"> (200)</span></button>
+      <button class="nav-tab nav-tab-reels" data-view="reels"><span class="tab-extra">Swipe </span>Reels</button>
+      <button class="nav-tab" data-view="scorecard">Score</button>
+    </nav>
+
+    <div class="topbar-right">
+      <span id="save-indicator" class="save-pill" title="Saved automatically to local memory">Saved</span>
+      <button id="btn-cloud-auth" class="btn btn-sm cloud-pill" title="Cloud Account &amp; Cross-Device Sync">
+        <span id="cloud-dot" class="cloud-dot"></span>
+        <span id="cloud-btn-label">Cloud Sync</span>
+      </button>
+      <div id="top-score-chip" class="score-chip" title="View Achievement Scorecard">
+        <span class="score-dot"></span>
+        <span id="top-score-text">0 / 11,500 pts</span>
+      </div>
+      <select id="theme-select" class="ui-select" title="Switch UI Theme">
+        <option value="daylight">Daylight UI</option>
+        <option value="obsidian">Obsidian Dark</option>
+        <option value="sandstone">Sandstone Paper</option>
+      </select>
+      <button id="btn-zen" class="btn btn-sm btn-zen-desk" title="Toggle Zen Focus Mode">Focus</button>
+    </div>
+  </header>
+
+  <div id="sprint-banner" class="sprint-bar">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="sprint-title">Sprint Mode</span>
+      <span id="sprint-progress" class="badge b-neutral">1 / 10</span>
+      <span id="sprint-timer" class="mono">00:00</span>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button id="btn-sprint-prev" class="btn btn-sm">Prev</button>
+      <button id="btn-sprint-next" class="btn btn-sm">Next</button>
+      <button id="btn-sprint-finish" class="btn btn-sm btn-primary">Finish &amp; Score</button>
+    </div>
+  </div>
+
+  <main class="main-body">
+    <!-- VIEW 1: PRACTICE ARENA -->
+    <section id="view-arena" class="view active">
+      <aside id="arena-sidebar" class="sidebar">
+        <div class="sidebar-head">
+          <input id="filter-search" class="ui-input" type="search" placeholder="Search 500 questions, tags..." />
+          <div class="filter-row">
+            <select id="filter-lang" class="ui-select">
+              <option value="all">All Langs (500)</option>
+              <option value="sql">SQL (250)</option>
+              <option value="python">Python (250)</option>
+            </select>
+            <select id="filter-track" class="ui-select">
+              <option value="all">All Tracks</option>
+              <option value="de">Data Engineering</option>
+              <option value="devops">DevOps &amp; SRE</option>
+            </select>
+          </div>
+          <div class="filter-row">
+            <select id="filter-diff" class="ui-select">
+              <option value="all">All Difficulty</option>
+              <option value="starter">Warmup (100)</option>
+              <option value="easy">Easy (100)</option>
+              <option value="medium">Medium (200)</option>
+              <option value="tough">Tough (100)</option>
+            </select>
+            <select id="filter-status" class="ui-select">
+              <option value="all">All Status</option>
+              <option value="unsolved">Unsolved</option>
+              <option value="solved">Solved</option>
+              <option value="bookmarked">Bookmarked</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-next-unsolved" class="btn btn-sm" style="flex:1;">Next Unsolved</button>
+            <button id="btn-random-q" class="btn btn-sm" title="Pick Random Matching Question">Random</button>
+          </div>
+        </div>
+        <div id="question-list" class="q-list"></div>
+      </aside>
+
+      <div class="arena-main">
+        <div class="mobile-subswitch" id="arena-mobile-switch">
+          <button class="subtab active" data-mob-arena="problem">Problem &amp; Hints</button>
+          <button class="subtab" data-mob-arena="code">Code &amp; Output</button>
+        </div>
+        <div id="arena-left" class="pane-left mobile-pane-active">
+          <div class="problem-scroll">
+            <div class="problem-header">
+              <div class="problem-meta" id="prob-meta"></div>
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+                <h1 class="problem-title" id="prob-title">Loading...</h1>
+                <button id="btn-bookmark" class="btn btn-sm" title="Bookmark Question">☆ Save</button>
+              </div>
+            </div>
+
+            <div id="prob-prompt" class="problem-prompt"></div>
+
+            <!-- Schema / Test Case Preview Card -->
+            <div class="section-card">
+              <div class="section-head">
+                <span id="preview-heading">Input Tables &amp; Sample Data</span>
+                <span id="preview-meta" style="font-weight:500;color:var(--text-muted);"></span>
+              </div>
+              <div id="preview-tabs" class="subtabs"></div>
+              <div id="preview-body" class="data-table-wrap"></div>
+            </div>
+
+            <!-- Progressive Assistance Deck -->
+            <div class="assist-deck">
+              <div class="assist-tabs">
+                <button class="assist-tab active" data-assist="hint">Hint</button>
+                <button class="assist-tab" data-assist="partial">Partial Guide</button>
+                <button class="assist-tab" data-assist="solution">Solution</button>
+                <button class="assist-tab" data-assist="notes">My Notes</button>
+              </div>
+              <div id="assist-body" class="assist-body"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="arena-splitter" class="splitter-v" title="Drag to resize"></div>
+
+        <div id="arena-right" class="pane-right">
+          <div class="editor-panel">
+            <div class="editor-toolbar">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="editor-lang-badge" class="badge b-sql">SQL</span>
+                <span id="editor-engine-status" style="font-size:12px;color:var(--text-muted);">Initializing engine...</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button id="btn-reset-code" class="btn btn-sm">Reset</button>
+                <button id="btn-copy-code" class="btn btn-sm">Copy</button>
+                <button id="btn-run-code" class="btn btn-sm" title="Run (Ctrl+Enter)">Run (Ctrl+Enter)</button>
+                <button id="btn-submit-code" class="btn btn-sm btn-primary" title="Check &amp; Score (Ctrl+Shift+Enter)">Submit &amp; Check</button>
+              </div>
+            </div>
+            <div class="editor-wrap">
+              <div id="arena-gutter" class="editor-gutter mono">1</div>
+              <div class="editor-stage">
+                <pre id="arena-highlight" class="editor-highlight mono" aria-hidden="true"></pre>
+                <textarea id="arena-editor" class="code-input mono" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="output-panel">
+            <div class="output-tabs">
+              <div style="display:flex;gap:4px;padding:6px 0;flex-wrap:wrap;">
+                <button class="subtab active" data-out="grade">Test &amp; Grade</button>
+                <button class="subtab" data-out="raw">Query / Console Output</button>
+                <button class="subtab" data-out="expected">Expected Format</button>
+              </div>
+              <span id="exec-timing" class="mono" style="font-size:11.5px;color:var(--text-muted);"></span>
+            </div>
+            <div id="arena-output" class="output-body">
+              <div class="status-banner status-info">Write your query or function above, then press <strong>Run</strong> or <strong>Submit &amp; Check</strong>.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: PLAYGROUND -->
+    <section id="view-playground" class="view">
+      <aside id="pg-sidebar" class="sidebar sidebar-pg">
+        <div class="sidebar-head">
+          <div style="display:flex;gap:6px;">
+            <button id="pg-mode-sql" class="btn btn-sm btn-primary" style="flex:1;">SQL Sandbox</button>
+            <button id="pg-mode-py" class="btn btn-sm" style="flex:1;">Python Sandbox</button>
+          </div>
+          <label style="font-size:11.5px;font-weight:700;color:var(--text-muted);margin-top:4px;">PRESET ENVIRONMENT</label>
+          <select id="pg-preset-select" class="ui-select"></select>
+          <div style="display:flex;gap:6px;">
+            <button id="pg-btn-reset-env" class="btn btn-sm" style="flex:1;">Reset Preset</button>
+            <button id="pg-btn-save-snip" class="btn btn-sm" style="flex:1;">Save Snippet</button>
+          </div>
+        </div>
+        <div style="padding:10px 12px;border-bottom:1px solid var(--border);font-size:12px;font-weight:700;color:var(--text-sec);" id="pg-explorer-title">Schema &amp; Tables</div>
+        <div id="pg-explorer" class="q-list"></div>
+      </aside>
+
+      <div class="pane-right" style="flex:1;">
+        <div class="editor-panel">
+          <div class="editor-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="pg-lang-badge" class="badge b-sql">SQLite 3 Sandbox</span>
+              <span class="pg-sub-note" style="font-size:12px;color:var(--text-muted);">Multi-statement DDL/DML &amp; Python stdlib offline</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button id="pg-btn-export-csv" class="btn btn-sm">Export CSV</button>
+              <button id="pg-btn-export-json" class="btn btn-sm">Export JSON</button>
+              <button id="pg-btn-run" class="btn btn-sm btn-primary">Run Sandbox (Ctrl+Enter)</button>
+            </div>
+          </div>
+          <div class="editor-wrap">
+            <div id="pg-gutter" class="editor-gutter mono">1</div>
+            <div class="editor-stage">
+              <pre id="pg-highlight" class="editor-highlight mono" aria-hidden="true"></pre>
+              <textarea id="pg-editor" class="code-input mono" spellcheck="false" autocomplete="off"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="output-panel" style="height:44%;">
+          <div class="output-tabs">
+            <span style="font-size:12.5px;font-weight:700;padding:8px 0;">Sandbox Output</span>
+            <span id="pg-timing" class="mono" style="font-size:11.5px;color:var(--text-muted);"></span>
+          </div>
+          <div id="pg-output" class="output-body">
+            <div class="status-banner status-info">Run queries or Python scripts freely. Your playground code auto-saves in memory.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: CATALOG & DRILLS -->
+    <section id="view-catalog" class="view">
+      <div class="page-scroll">
+        <div class="container-xl">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
+            <div>
+              <h2 style="margin:0;font-size:20px;">500-Question Matrix &amp; Assessment Drills</h2>
+              <p style="margin:4px 0 0;color:var(--text-muted);font-size:13px;">250 SQL + 250 Python (50 Warmup, 50 Easy, 100 Medium, 50 Tough each) across Data Engineering &amp; DevOps/SRE.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" data-drill="de-sql-10">Start DE SQL Drill (10 Qs)</button>
+              <button class="btn btn-py" data-drill="ops-py-10">Start DevOps Python Drill (10 Qs)</button>
+              <button class="btn" data-drill="mixed-12">Mixed Benchmark (12 Qs)</button>
+            </div>
+          </div>
+
+          <div class="stat-card" style="margin-bottom:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <input id="cat-search" class="ui-input" style="flex:1;min-width:200px;" placeholder="Filter catalog by title, tag, or style (SQLBolt, DataLemur, SRE...)" />
+            <select id="cat-lang" class="ui-select"><option value="all">All Languages</option><option value="sql">SQL</option><option value="python">Python</option></select>
+            <select id="cat-track" class="ui-select"><option value="all">All Tracks</option><option value="de">Data Engineering</option><option value="devops">DevOps / SRE</option></select>
+            <select id="cat-diff" class="ui-select"><option value="all">All Difficulties</option><option value="starter">Warmup</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="tough">Tough</option></select>
+            <select id="cat-status" class="ui-select"><option value="all">All Status</option><option value="unsolved">Unsolved</option><option value="solved">Solved</option></select>
+          </div>
+
+          <div class="stat-card" style="padding:0;overflow:hidden;margin-bottom:20px;">
+            <div style="overflow-x:auto;">
+              <table class="data-table" id="catalog-table" style="font-family:inherit;">
+                <thead>
+                  <tr>
+                    <th>Status</th><th>#</th><th>Title</th><th>Lang</th><th>Track</th><th>Difficulty</th><th>Style</th><th>Tags</th><th>Points</th><th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <h3 style="margin:0 0 10px;font-size:15px;">Famous External Practice Resources</h3>
+            <div id="famous-sites-grid" class="grid-cards" style="margin-bottom:0;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: ARCHITECTURE COURSES (100 DATA ENG + 100 SENIOR DEVOPS) -->
+    <section id="view-course" class="view">
+      <aside id="course-sidebar" class="sidebar sidebar-course">
+        <div class="sidebar-head">
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;">
+            <span>20-Module Curriculum</span>
+            <span id="course-progress-badge" class="badge b-easy">0 / 200 Done</span>
+          </div>
+          <div class="progress-track" style="margin-top:2px;margin-bottom:4px;">
+            <div id="course-progress-fill" class="progress-fill" style="width:0%;"></div>
+          </div>
+          <div class="track-pill-row">
+            <button class="subtab active" data-ctrack="all">All (200)</button>
+            <button class="subtab" data-ctrack="de">Data Eng (100)</button>
+            <button class="subtab" data-ctrack="devops">DevOps 10yr (100)</button>
+          </div>
+          <input id="course-search" class="ui-input" type="search" placeholder="Search 200 pipelines, K8s, Terraform, CI..." />
+          <select id="course-module-filter" class="ui-select"></select>
+          <div class="filter-row">
+            <select id="course-latency-filter" class="ui-select"></select>
+            <select id="course-status-filter" class="ui-select">
+              <option value="all">All Status</option>
+              <option value="uncompleted">Unread</option>
+              <option value="completed">Completed</option>
+              <option value="bookmarked">Bookmarked</option>
+            </select>
+          </div>
+        </div>
+        <div id="course-list" class="q-list"></div>
+      </aside>
+
+      <div class="course-main">
+        <div class="course-subnav">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="subtab active" data-ctab="lesson">Architecture &amp; Multi-Color Diagram</button>
+            <button class="subtab" data-ctab="compare">Head-to-Head Comparator</button>
+            <button class="subtab" data-ctab="advisor">Workload Advisor &amp; Tips</button>
+          </div>
+          <div id="course-nav-actions" style="display:flex;gap:6px;align-items:center;">
+            <button id="btn-open-reels-from-course" class="btn btn-sm btn-py" title="Open Portrait Swipe Cards">&#9889; Swipe Mode</button>
+            <button id="btn-course-prev" class="btn btn-sm">&larr; Prev</button>
+            <button id="btn-course-next" class="btn btn-sm">Next &rarr;</button>
+          </div>
+        </div>
+        <div id="course-body" class="course-body"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: FULLSCREEN PORTRAIT SWIPE REELS (MICROLEARNING + SPACED REPETITION) -->
+    <section id="view-reels" class="view view-reels">
+      <div class="reels-shell" id="reels-shell">
+        <div class="reels-topbar">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;">
+            <select id="reels-deck-select" class="ui-select" aria-label="Choose Swipe Deck">
+              <option value="smart">Smart Daily Queue (200)</option>
+              <option value="de">Data Engineering (100)</option>
+              <option value="devops">DevOps Architect (100)</option>
+              <option value="review">Due for Review</option>
+              <option value="unlearned">Unlearned Only</option>
+            </select>
+            <span id="reels-streak-pill" class="badge b-medium" title="Daily Streak &amp; Freeze Shield">&#128293; 0d</span>
+            <span id="reels-daily-pill" class="badge b-sql" title="Daily Goal Progress">0 / 5 Today</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button id="btn-reels-undo" class="btn btn-sm" title="Undo Last Swipe (Z)">&#8630; Undo</button>
+            <button id="btn-reels-fullscreen" class="btn btn-sm btn-primary" title="Full Portrait Screen Mode">&#9974; Fullscreen</button>
+          </div>
+        </div>
+
+        <div id="reels-stage" class="reels-stage"></div>
+
+        <div class="reels-controls">
+          <button id="btn-swipe-left" class="reel-act reel-act-left" title="Swipe Left: Re-queue for Review (&larr;)">
+            <span class="reel-act-icon">&#8634;</span>
+            <span class="reel-act-lbl">Review Later</span>
+          </button>
+          <button id="btn-reel-deepdive" class="reel-act reel-act-mid" title="Open Full Architecture Lesson">
+            <span class="reel-act-icon">&#128214;</span>
+            <span class="reel-act-lbl">Full Deep Dive</span>
+          </button>
+          <button id="btn-swipe-right" class="reel-act reel-act-right" title="Swipe Right: Learned / Mastered (&rarr;)">
+            <span class="reel-act-icon">&#10003;</span>
+            <span class="reel-act-lbl">Learned</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: SCORECARD & MEMORY VAULT -->
+    <section id="view-scorecard" class="view">
+      <div class="page-scroll">
+        <div class="container-xl" id="scorecard-root"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- End-of-Session / Achievement Modal -->
+<div id="modal-backdrop" class="modal-backdrop">
+  <div class="modal-card">
+    <div class="modal-head">
+      <strong id="modal-title">Session Scorecard</strong>
+      <button id="modal-close" class="btn btn-sm">Close</button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<!--__SCRIPT_TAGS__-->
+</body>
+</html>

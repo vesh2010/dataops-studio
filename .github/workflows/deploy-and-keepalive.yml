@@ -1,0 +1,75 @@
+name: Build, Deploy Web & Keep Supabase Warm
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Ping Supabase REST twice a week so free-tier DB does not auto-pause after 7d idle
+    - cron: "0 6 * * 1,4"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  keepalive:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase Postgres REST endpoint
+        run: |
+          SB_URL="${{ vars.SUPABASE_URL }}"
+          SB_KEY="${{ vars.SUPABASE_ANON_KEY }}"
+          if [ -z "$SB_URL" ]; then
+            SB_URL=$(node -e "const fs=require('fs'),c=fs.readFileSync('src/ui/cloud-config.js','utf8');const m=c.match(/supabaseUrl:\s*\"([^\"]*)\"/);console.log(m?m[1]:'')")
+          fi
+          if [ -z "$SB_KEY" ]; then
+            SB_KEY=$(node -e "const fs=require('fs'),c=fs.readFileSync('src/ui/cloud-config.js','utf8');const m=c.match(/supabaseAnonKey:\s*\"([^\"]*)\"/);console.log(m?m[1]:'')")
+          fi
+          if [ -n "$SB_URL" ] && [ -n "$SB_KEY" ]; then
+            curl -sf "${SB_URL}/auth/v1/health" -H "apikey: ${SB_KEY}" >/dev/null || true
+            curl -s -o /dev/null "${SB_URL}/rest/v1/user_progress?select=user_id&limit=1" -H "apikey: ${SB_KEY}" || true
+          fi
+
+  build_and_deploy:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run validate
+      - run: npm run build:web
+        env:
+          DATAOPS_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          DATAOPS_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+
+      - name: Deploy to Cloudflare Pages (if configured)
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist-web --project-name=dataops-studio
+
+      - name: Setup GitHub Pages (fallback if Cloudflare secrets omitted)
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN == '' }}
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN == '' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-web
+
+      - name: Deploy to GitHub Pages
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN == '' }}
+        id: deployment
+        uses: actions/deploy-pages@v4

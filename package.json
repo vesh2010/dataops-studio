@@ -1,0 +1,26 @@
+{
+  "name": "dataops-practice",
+  "version": "2.0.0",
+  "description": "Standalone offline SQL & Python practice platform + 200-topic Data Engineering & DevOps Architect Courses + Galaxy S25 Ultra Android app (500 questions, 200 courses)",
+  "main": "index.html",
+  "scripts": {
+    "validate": "node src/validate.js",
+    "build": "node src/build.js",
+    "build:web": "node src/build.js --web",
+    "build:android": "node src/build.js --android",
+    "build:all": "node src/build.js --all",
+    "deploy": "wrangler pages deploy dist-web --project-name=dataops-studio"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "brython": "^3.15.1",
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

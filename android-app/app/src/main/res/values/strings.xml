@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">DataOps Studio</string>
+    <string name="widget_name">Topic of the Day (DE &amp; DevOps)</string>
+    <string name="widget_description">Daily architecture card with multi-color stage flow across 200 Data Engineering &amp; Senior DevOps blueprints.</string>
+</resources>
