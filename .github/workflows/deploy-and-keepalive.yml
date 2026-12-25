@@ -18,6 +18,7 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Ping Supabase Postgres REST endpoint
         run: |
           SB_URL="${{ vars.SUPABASE_URL }}"
