@@ -84,10 +84,19 @@
     latency: 'all',
     status: 'all',
     selectedStage: 0,
+    selectedNode: '0',
+    dialogMin: false,
+    showMobDetails: false,
     showMermaid: false,
     advLatency: 'all',
     advDiff: 'all',
     advKeyword: ''
+  };
+  let fsUi = {
+    open: false,
+    plId: null,
+    nodeKey: '0',
+    dialogMin: false
   };
 
   // --- Dual Persistence (localStorage + IndexedDB) ---
@@ -721,6 +730,41 @@
     }
   }
 
+  function extractQuestionSummaryMeta(q) {
+    if (q.lang === 'python') {
+      const m = String(q.starterCode || '').match(/def\s+([^\n:]+):/);
+      return m ? `Function: <code>def ${escHtml(m[1])}:</code>` : 'Python 3 function';
+    }
+    const tables = [];
+    const re = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`]?(\w+)["'`]?\s*\(([^;]+)\)/gi;
+    let m;
+    while ((m = re.exec(String(q.schemaSql || ''))) !== null) {
+      const cols = m[2]
+        .split(',')
+        .map(c => c.trim().split(/\s+/)[0]?.replace(/["'`]/g, ''))
+        .filter(c => c && !/^(PRIMARY|FOREIGN|UNIQUE|CHECK|CONSTRAINT)$/i.test(c));
+      if (cols.length) tables.push(`${escHtml(m[1])}(${escHtml(cols.join(', '))})`);
+    }
+    return tables.length ? `Tables: <span class="mono">${tables.join(' · ')}</span>` : 'SQL query';
+  }
+
+  function renderArenaMobileQuestionRef(q) {
+    const el = document.getElementById('arena-mobile-q-ref');
+    if (!el || !q) return;
+    el.innerHTML = `
+      <div class="mobile-q-ref-hdr">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span style="font-size:11px;font-weight:800;color:var(--accent);text-transform:uppercase;letter-spacing:0.04em;">Current Question Reference</span>
+          <span class="badge b-${q.diff}">${diffLabel(q.diff)} (+${DIFF_POINTS[q.diff]} pts)</span>
+        </div>
+        <button id="btn-mob-ref-hints" class="btn btn-sm">Hints &amp; Tables</button>
+      </div>
+      <div class="mobile-q-ref-title">#${q.num}. ${escHtml(q.title)}</div>
+      <div class="mobile-q-ref-prompt">${formatInlineProse(q.prompt)}</div>
+      <div class="mobile-q-ref-cols">${extractQuestionSummaryMeta(q)}</div>
+    `;
+  }
+
   let arenaEditorApi = null;
   function loadQuestion(qid) {
     if (!Q_MAP[qid]) return;
@@ -749,6 +793,7 @@
     `;
     document.getElementById('prob-title').textContent = `#${q.num}. ${q.title}`;
     document.getElementById('prob-prompt').innerHTML = formatInlineProse(q.prompt);
+    renderArenaMobileQuestionRef(q);
 
     const bmk = document.getElementById('btn-bookmark');
     bmk.textContent = state.bookmarks[q.id] ? '★ Saved' : '☆ Save';
@@ -1190,31 +1235,227 @@
     return lines.join('\n');
   }
 
-  function renderPipelineSvg(pl, selectedIdx, opts = {}) {
+  function diagramNodeKeys(pl) {
+    return [...pl.diagram.stages.map((_, i) => String(i)), 'dlq', 'insights'];
+  }
+
+  function stepDiagramNode(pl, curKey, delta) {
+    const keys = diagramNodeKeys(pl);
+    const idx = Math.max(0, keys.indexOf(String(curKey ?? '0')));
+    return keys[(idx + delta + keys.length) % keys.length];
+  }
+
+  function matchStageSoftware(pl, st) {
+    if (!pl.softwareLevels || !pl.softwareLevels.length) return null;
+    const hay = `${st.layer} ${st.name} ${st.tech}`.toLowerCase();
+    for (const sw of pl.softwareLevels) {
+      const tokens = `${sw.level} ${sw.pick}`.toLowerCase().split(/[\s/,&-]+/).filter(w => w.length >= 3);
+      if (tokens.some(t => hay.includes(t))) return sw;
+    }
+    return null;
+  }
+
+  function renderKnowledgeDialogHtml(pl, nodeKey, isMinimized) {
+    const keys = diagramNodeKeys(pl);
+    const key = keys.includes(String(nodeKey)) ? String(nodeKey) : '0';
+    const pos = keys.indexOf(key) + 1;
+    const total = keys.length;
+    const minLbl = isMinimized ? 'Show Details' : 'Hide';
+
+    let badgeCls = 'b-sql';
+    let badgeTxt = `Node ${pos} / ${total}`;
+    let title = '';
+    let bodyHtml = '';
+
+    if (key === 'dlq') {
+      badgeCls = 'b-medium';
+      badgeTxt = `Node ${pos} / ${total} · Recovery & Failure`;
+      title = 'DLQ, Rollback & Recovery Path';
+      bodyHtml = `
+        <div><strong>Recovery Flow:</strong> ${escHtml(pl.diagram.altPath)}</div>
+        <div class="k-dialog-callout">
+          <strong style="color:var(--warn);">Known Failure Modes &amp; Risks:</strong><br/>
+          ${pl.cons.map(c => `&bull; ${escHtml(c)}`).join('<br/>')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-muted);"><strong>When a Rival Wins:</strong> ${escHtml(pl.superiority.beatenBy)}</div>
+      `;
+    } else if (key === 'insights') {
+      badgeCls = 'b-easy';
+      badgeTxt = `Node ${pos} / ${total} · Companies & Tips`;
+      title = `${plNumBadge(pl)} Production Companies & Architect Playbook`;
+      const comps = pl.companies.map(c => `<strong>${escHtml(c.name)}:</strong> ${escHtml(c.role)}`).join('<br/>');
+      const tipsHtml = pl.tips.map((t, i) => `<div><strong>Tip ${i + 1}:</strong> ${formatInlineProse(t)}</div>`).join('');
+      bodyHtml = `
+        <div><strong style="color:var(--accent);">Real Deployments:</strong><br/>${comps}</div>
+        <div class="k-dialog-callout">
+          <strong style="color:var(--ok);">10-Yr Principal Rule:</strong> ${escHtml(pl.superiority.ruleOfThumb)}<br/>
+          <strong style="color:var(--accent);">Superior Over:</strong> ${escHtml(pl.superiority.beats)} &mdash; ${escHtml(pl.superiority.whySuperior)}
+        </div>
+        <div class="k-dialog-callout">${tipsHtml}</div>
+      `;
+    } else {
+      const idx = Number(key) || 0;
+      const st = pl.diagram.stages[idx] || pl.diagram.stages[0];
+      const sw = matchStageSoftware(pl, st);
+      const isDev = plTrack(pl) === 'devops';
+      badgeCls = isDev ? 'b-python' : 'b-sql';
+      badgeTxt = `Stage ${idx + 1} / ${total} · ${escHtml(st.layer)}`;
+      title = st.name;
+      bodyHtml = `
+        <div><strong>What happens here:</strong> ${escHtml(st.detail)}</div>
+        <div class="k-dialog-callout">
+          <strong style="color:var(--accent);">Stack Tech:</strong> <code class="mono">${escHtml(st.tech)}</code><br/>
+          ${sw
+            ? `<strong style="color:var(--py-accent);">Why ${escHtml(sw.pick)} Wins (${escHtml(sw.level)}):</strong> ${escHtml(sw.whyUpperHand)}`
+            : `<strong style="color:var(--ok);">10-Yr Architect Rule:</strong> ${escHtml(pl.superiority.ruleOfThumb)}`}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="k-dialog-top">
+        <div class="k-dialog-title-wrap">
+          <div><span class="badge ${badgeCls}">${badgeTxt}</span></div>
+          <div class="k-dialog-title">${escHtml(title)}</div>
+        </div>
+        <div class="k-dialog-btns">
+          <button class="btn btn-sm" data-kact="prev" title="Previous Node">&lsaquo; Prev</button>
+          <button class="btn btn-sm btn-primary" data-kact="next" title="Next Node">Next &rsaquo;</button>
+          <button class="btn btn-sm btn-ghost" data-kact="min" title="Collapse or Expand Dialog">${minLbl}</button>
+        </div>
+      </div>
+      <div class="k-dialog-body">${bodyHtml}</div>
+    `;
+  }
+
+  function renderStackPipelineSvg(pl, selectedKey) {
     const uid = `dg${++svgUidCounter}_`;
     const stages = pl.diagram.stages;
-    const compact = Boolean(opts.compact || (typeof window !== 'undefined' && window.innerWidth <= 720));
-    const cols = compact ? 2 : 3;
-    const cardW = compact ? 242 : 278;
-    const cardH = compact ? 92 : 98;
-    const hdrH = compact ? 27 : 28;
-    const gapX = compact ? 22 : 36;
-    const gapY = compact ? 24 : 36;
-    const padX = compact ? 18 : 22;
-    const padY = compact ? 14 : 18;
+    const selStr = String(selectedKey ?? '0');
+    const W = 388;
+    const padX = 14;
+    const cardW = W - padX * 2;
+    const cardH = 104;
+    const hdrH = 30;
+    const gapY = 24;
+    let curY = 14;
+
+    const pals = stages.map((st, i) => stagePalette(st, i));
+    const gradDefs = pals.map((pal, i) => `
+      <linearGradient id="${uid}g${i}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${pal.gradA}"/>
+        <stop offset="100%" stop-color="${pal.gradB}"/>
+      </linearGradient>
+      <marker id="${uid}arr${i}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${pal.stroke}"/>
+      </marker>`).join('');
+
+    let bodySvg = '';
+    stages.forEach((st, i) => {
+      const y = curY;
+      const pal = pals[i];
+      const isSel = selStr === String(i);
+      const detLine = svgWrapLines(st.detail, 48, 1)[0];
+      const nameLine = svgWrapLines(st.name, 34, 1)[0];
+      const techLine = svgWrapLines(st.tech, 38, 1)[0];
+      bodySvg += `
+        <g class="svg-stage-group ${isSel ? 'selected' : ''}" data-stage-idx="${i}" filter="url(#${uid}shadow)">
+          <rect x="${padX}" y="${y}" width="${cardW}" height="${cardH}" rx="12" fill="var(--bg-panel)" stroke="${pal.stroke}" stroke-width="${isSel ? '3' : '1.6'}" class="svg-stage-box" />
+          <path d="M ${padX + 12} ${y} h ${cardW - 24} a 12 12 0 0 1 12 12 v ${hdrH - 12} h ${-cardW} v ${-(hdrH - 12)} a 12 12 0 0 1 12 -12 z" fill="url(#${uid}g${i})" />
+          <circle cx="${padX + 19}" cy="${y + hdrH / 2}" r="9.5" fill="rgba(255,255,255,0.24)" />
+          <text x="${padX + 19}" y="${y + hdrH / 2 + 4}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#ffffff">${i + 1}</text>
+          <text x="${padX + 36}" y="${y + hdrH / 2 + 4}" font-size="11.8" font-weight="800" fill="#ffffff" style="text-transform:uppercase;letter-spacing:0.05em;">${escHtml(st.layer)}</text>
+          ${isSel ? `<rect x="${padX + cardW - 70}" y="${y + 6}" width="58" height="18" rx="9" fill="rgba(255,255,255,0.26)"/><text x="${padX + cardW - 41}" y="${y + 18.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">VIEWING</text>` : ''}
+          <text x="${padX + 13}" y="${y + hdrH + 22}" font-size="15.5" font-weight="800" fill="var(--text-main)">${escHtml(nameLine)}</text>
+          <text x="${padX + 13}" y="${y + hdrH + 40}" font-size="11.8" fill="var(--text-sec)">${escHtml(detLine)}</text>
+          <rect x="${padX + 11}" y="${y + cardH - 25}" width="${cardW - 22}" height="19" rx="5" fill="${pal.tint}" />
+          <text x="${padX + 17}" y="${y + cardH - 12}" font-size="11.5" font-weight="700" fill="${pal.chip}" class="mono">${escHtml(techLine)}</text>
+        </g>`;
+      if (i < stages.length - 1) {
+        bodySvg += `<line x1="${W / 2}" y1="${y + cardH}" x2="${W / 2}" y2="${y + cardH + gapY - 6}" stroke="${pals[i + 1].stroke}" stroke-width="2.6" marker-end="url(#${uid}arr${i + 1})" />`;
+      }
+      curY += cardH + gapY;
+    });
+
+    // Clickable DLQ / Recovery stack card
+    const isDlq = selStr === 'dlq';
+    const dlqNum = stages.length + 1;
+    const altLine = svgWrapLines(pl.diagram.altPath, 46, 1)[0];
+    bodySvg += `<line x1="${W / 2}" y1="${curY - gapY}" x2="${W / 2}" y2="${curY - 6}" stroke="#be123c" stroke-width="2.2" stroke-dasharray="4 3" marker-end="url(#${uid}warnArr)" />`;
+    bodySvg += `
+      <g class="svg-stage-group ${isDlq ? 'selected' : ''}" data-stage-idx="dlq" filter="url(#${uid}shadow)">
+        <rect x="${padX}" y="${curY}" width="${cardW}" height="76" rx="12" fill="var(--bg-panel)" stroke="#d97706" stroke-width="${isDlq ? '3' : '1.8'}" stroke-dasharray="${isDlq ? 'none' : '6 3'}" class="svg-stage-box" />
+        <rect x="${padX + 12}" y="${curY + 10}" width="186" height="20" rx="6" fill="url(#${uid}dlqGrad)"/>
+        <text x="${padX + 20}" y="${curY + 23.5}" font-size="10.2" font-weight="800" fill="#ffffff">${dlqNum}. DLQ · ROLLBACK · RECOVERY</text>
+        ${isDlq ? `<text x="${padX + cardW - 14}" y="${curY + 23.5}" text-anchor="end" font-size="10" font-weight="800" fill="#d97706">VIEWING</text>` : ''}
+        <text x="${padX + 12}" y="${curY + 47}" font-size="13" font-weight="700" fill="var(--text-main)">${escHtml(altLine)}</text>
+        <text x="${padX + 12}" y="${curY + 64}" font-size="11.5" fill="var(--text-muted)">Tap for failure modes, trade-offs &amp; recovery plan</text>
+      </g>`;
+    curY += 76 + 18;
+
+    // Clickable Companies, Superiority & Pro Tips stack card
+    const isIns = selStr === 'insights';
+    const insNum = stages.length + 2;
+    const compNames = svgWrapLines(pl.companies.map(c => c.name).join(' · ') + ` · ${pl.tips.length} Tips`, 44, 1)[0];
+    bodySvg += `<line x1="${W / 2}" y1="${curY - 18}" x2="${W / 2}" y2="${curY - 6}" stroke="#059669" stroke-width="2.2" marker-end="url(#${uid}arr0)" />`;
+    bodySvg += `
+      <g class="svg-stage-group ${isIns ? 'selected' : ''}" data-stage-idx="insights" filter="url(#${uid}shadow)">
+        <rect x="${padX}" y="${curY}" width="${cardW}" height="76" rx="12" fill="var(--bg-panel)" stroke="#059669" stroke-width="${isIns ? '3' : '1.6'}" class="svg-stage-box" />
+        <rect x="${padX + 12}" y="${curY + 10}" width="218" height="20" rx="6" fill="url(#${uid}g0)"/>
+        <text x="${padX + 20}" y="${curY + 23.5}" font-size="10.2" font-weight="800" fill="#ffffff">${insNum}. COMPANIES · RULES · PRO TIPS</text>
+        ${isIns ? `<text x="${padX + cardW - 14}" y="${curY + 23.5}" text-anchor="end" font-size="10" font-weight="800" fill="#059669">VIEWING</text>` : ''}
+        <text x="${padX + 12}" y="${curY + 47}" font-size="13.5" font-weight="700" fill="var(--text-main)">${escHtml(compNames)}</text>
+        <text x="${padX + 12}" y="${curY + 64}" font-size="11.5" fill="var(--text-muted)">Tap for company deployments, superiority &amp; field tips</text>
+      </g>`;
+    const totalH = curY + 76 + 16;
+
+    return `<svg viewBox="0 0 ${W} ${totalH}" class="svg-diagram svg-diagram-stack" role="img" aria-label="Sequential architecture diagram for ${escHtml(pl.title)}">
+      <defs>
+        <pattern id="${uid}grid" width="22" height="22" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r="1.15" fill="var(--border-strong)" opacity="0.5"/>
+        </pattern>
+        <filter id="${uid}shadow" x="-6%" y="-6%" width="112%" height="118%">
+          <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.14"/>
+        </filter>
+        <linearGradient id="${uid}dlqGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#d97706"/>
+          <stop offset="100%" stop-color="#be123c"/>
+        </linearGradient>
+        <marker id="${uid}warnArr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#be123c" />
+        </marker>
+        ${gradDefs}
+      </defs>
+      <rect x="0" y="0" width="${W}" height="${totalH}" rx="12" fill="url(#${uid}grid)"/>
+      ${bodySvg}
+    </svg>`;
+  }
+
+  function renderPipelineSvg(pl, selectedKey, opts = {}) {
+    const useStack = Boolean(opts.stack || (typeof window !== 'undefined' && window.innerWidth <= 760));
+    if (useStack) return renderStackPipelineSvg(pl, selectedKey);
+
+    const uid = `dg${++svgUidCounter}_`;
+    const stages = pl.diagram.stages;
+    const selStr = String(selectedKey ?? '0');
+    const cols = 3;
+    const cardW = 278;
+    const cardH = 98;
+    const hdrH = 28;
+    const gapX = 36;
+    const gapY = 36;
+    const padX = 22;
+    const padY = 18;
     const rows = Math.ceil(stages.length / cols);
     const totalW = padX * 2 + cols * cardW + (cols - 1) * gapX;
-    const altY = padY + rows * cardH + (rows - 1) * gapY + (compact ? 18 : 24);
-    const dlqH = compact ? 46 : 48;
-    const totalH = altY + dlqH + (compact ? 12 : 16);
+    const altY = padY + rows * cardH + (rows - 1) * gapY + 24;
+    const dlqH = 48;
+    const totalH = altY + dlqH + 16;
 
     const coords = stages.map((_, i) => {
       const r = Math.floor(i / cols);
       const c = i % cols;
-      return {
-        x: padX + c * (cardW + gapX),
-        y: padY + r * (cardH + gapY)
-      };
+      return { x: padX + c * (cardW + gapX), y: padY + r * (cardH + gapY) };
     });
 
     const pals = stages.map((st, i) => stagePalette(st, i));
@@ -1248,37 +1489,37 @@
       }
     }
 
-    const railX = compact ? 6 : 8;
+    const railX = 8;
     const firstMidY = coords[0].y + cardH / 2;
     const dlqMidY = altY + dlqH / 2;
     const lastBox = coords[stages.length - 1];
     const startRx = lastBox.x + cardW / 2;
     const startRy = lastBox.y + cardH;
     const dlqBoxW = totalW - padX * 2;
-    const altText = svgWrapLines(pl.diagram.altPath, compact ? 62 : 100, 2);
+    const altText = svgWrapLines(pl.diagram.altPath, 100, 2);
 
     const nodes = stages.map((st, i) => {
       const { x, y } = coords[i];
       const pal = pals[i];
-      const isSel = i === selectedIdx;
-      const nameLines = svgWrapLines(st.name, compact ? 25 : 30, 2);
-      const techLines = svgWrapLines(st.tech, compact ? 31 : 37, 1);
+      const isSel = selStr === String(i);
+      const nameLines = svgWrapLines(st.name, 30, 2);
+      const techLines = svgWrapLines(st.tech, 37, 1);
       return `
         <g class="svg-stage-group ${isSel ? 'selected' : ''}" data-stage-idx="${i}" filter="url(#${uid}shadow)">
           <rect x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="11" fill="var(--bg-panel)" stroke="${pal.stroke}" stroke-width="${isSel ? '2.8' : '1.6'}" class="svg-stage-box" />
           <path d="M ${x + 11} ${y} h ${cardW - 22} a 11 11 0 0 1 11 11 v ${hdrH - 11} h ${-cardW} v ${-(hdrH - 11)} a 11 11 0 0 1 11 -11 z" fill="url(#${uid}g${i})" />
           <circle cx="${x + 18}" cy="${y + hdrH / 2}" r="10.5" fill="rgba(255,255,255,0.22)" />
           ${stageIconMarkup(i, x + 18, y + hdrH / 2)}
-          <text x="${x + 35}" y="${y + hdrH / 2 + 4}" font-size="${compact ? 10.5 : 11}" font-weight="800" fill="#ffffff" style="text-transform:uppercase;letter-spacing:0.05em;">${i + 1}. ${escHtml(st.layer)}</text>
-          <text x="${x + 12}" y="${y + hdrH + 19}" font-size="${compact ? 12.2 : 12.8}" font-weight="700" fill="var(--text-main)">
+          <text x="${x + 35}" y="${y + hdrH / 2 + 4}" font-size="11" font-weight="800" fill="#ffffff" style="text-transform:uppercase;letter-spacing:0.05em;">${i + 1}. ${escHtml(st.layer)}</text>
+          <text x="${x + 12}" y="${y + hdrH + 19}" font-size="12.8" font-weight="700" fill="var(--text-main)">
             ${nameLines.map((ln, li) => `<tspan x="${x + 12}" dy="${li === 0 ? 0 : 14.5}">${escHtml(ln)}</tspan>`).join('')}
           </text>
           <rect x="${x + 9}" y="${y + cardH - 24}" width="${cardW - 18}" height="18" rx="5" fill="${pal.tint}" />
-          <text x="${x + 15}" y="${y + cardH - 11.5}" font-size="${compact ? 10.2 : 10.8}" font-weight="700" fill="${pal.chip}" class="mono">${escHtml(techLines[0])}</text>
+          <text x="${x + 15}" y="${y + cardH - 11.5}" font-size="10.8" font-weight="700" fill="${pal.chip}" class="mono">${escHtml(techLines[0])}</text>
         </g>`;
     }).join('');
 
-    return `<svg viewBox="0 0 ${totalW} ${totalH}" class="svg-diagram ${compact ? 'svg-diagram-compact' : ''}" role="img" aria-label="End-to-end architecture diagram for ${escHtml(pl.title)}">
+    return `<svg viewBox="0 0 ${totalW} ${totalH}" class="svg-diagram" role="img" aria-label="End-to-end architecture diagram for ${escHtml(pl.title)}">
       <defs>
         <pattern id="${uid}grid" width="22" height="22" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.15" fill="var(--border-strong)" opacity="0.55"/>
@@ -1298,10 +1539,12 @@
       <rect x="0" y="0" width="${totalW}" height="${totalH}" rx="12" fill="url(#${uid}grid)"/>
       ${paths}
       <path d="M ${startRx} ${startRy} L ${startRx} ${altY}" fill="none" stroke="#be123c" stroke-width="2" stroke-dasharray="5 4" />
-      <rect x="${padX}" y="${altY}" width="${dlqBoxW}" height="${dlqH}" rx="10" fill="var(--bg-panel)" stroke="url(#${uid}dlqGrad)" stroke-width="1.8" stroke-dasharray="6 3" />
-      <rect x="${padX + 10}" y="${altY + 8}" width="${compact ? 158 : 174}" height="17" rx="5" fill="url(#${uid}dlqGrad)"/>
-      <text x="${padX + 17}" y="${altY + 20}" font-size="9.5" font-weight="800" fill="#ffffff" style="text-transform:uppercase;letter-spacing:0.04em;">DLQ · ROLLBACK · RECOVERY</text>
-      <text x="${padX + 10}" y="${altY + 37}" font-size="${compact ? 10.5 : 11.4}" font-weight="600" fill="var(--text-sec)">${escHtml(altText.join(' '))}</text>
+      <g class="svg-stage-group ${selStr === 'dlq' ? 'selected' : ''}" data-stage-idx="dlq">
+        <rect x="${padX}" y="${altY}" width="${dlqBoxW}" height="${dlqH}" rx="10" fill="var(--bg-panel)" stroke="url(#${uid}dlqGrad)" stroke-width="${selStr === 'dlq' ? '2.6' : '1.8'}" stroke-dasharray="6 3" class="svg-stage-box" />
+        <rect x="${padX + 10}" y="${altY + 8}" width="174" height="17" rx="5" fill="url(#${uid}dlqGrad)"/>
+        <text x="${padX + 17}" y="${altY + 20}" font-size="9.5" font-weight="800" fill="#ffffff" style="text-transform:uppercase;letter-spacing:0.04em;">DLQ · ROLLBACK · RECOVERY</text>
+        <text x="${padX + 10}" y="${altY + 37}" font-size="11.4" font-weight="600" fill="var(--text-sec)">${escHtml(altText.join(' '))}</text>
+      </g>
       <path d="M ${padX} ${dlqMidY} L ${railX} ${dlqMidY} L ${railX} ${firstMidY} L ${coords[0].x - 5} ${firstMidY}" fill="none" stroke="#d97706" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#${uid}warnArr)" />
       ${nodes}
     </svg>`;
@@ -1369,17 +1612,150 @@
     }).join('');
   }
 
+  function renderCourseExtrasHtml(pl, stageIdx, note) {
+    return `
+      <div class="course-two-col">
+        <div class="stat-card">
+          <h3 style="margin:0 0 10px;font-size:14.5px;">Real Companies &amp; Production Deployments</h3>
+          ${pl.companies.map(c => `<div style="margin-bottom:10px;padding:9px 11px;border-radius:8px;background:${c.spotlight ? 'var(--accent-soft)' : 'var(--bg-subtle)'};border:1px solid var(--border);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <strong style="font-size:13.5px;color:var(--text-main);">${escHtml(c.name)}</strong>
+              ${c.spotlight ? `<span class="badge b-easy">Primary Spotlight</span>` : ''}
+            </div>
+            <div style="font-size:13px;color:var(--text-sec);margin-top:3px;line-height:1.5;">${escHtml(c.role)}</div>
+          </div>`).join('')}
+          <div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Engineering Blogs &amp; Architecture References</div>
+          <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6;">
+            ${pl.articles.map(a => `<li><a href="${escHtml(a.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">${escHtml(a.title)}</a> <span style="color:var(--text-muted);">(${escHtml(a.outlet)})</span></li>`).join('')}
+          </ul>
+        </div>
+
+        <div class="stat-card">
+          <h3 style="margin:0 0 10px;font-size:14.5px;">Complete End-to-End Flow Breakdown</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${pl.diagram.stages.map((s, idx) => `<div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:6px 8px;border-radius:6px;background:${idx === stageIdx ? 'var(--accent-soft)' : 'transparent'};cursor:pointer;" data-stage-idx="${idx}">
+              <span class="badge b-neutral mono" style="flex-shrink:0;">${idx + 1}. ${escHtml(s.layer)}</span>
+              <div><strong>${escHtml(s.name)}</strong> (<span class="mono" style="font-size:11.5px;color:var(--py-accent);">${escHtml(s.tech)}</span>) &mdash; <span style="color:var(--text-sec);">${escHtml(s.detail)}</span></div>
+            </div>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="stat-card" style="margin-bottom:16px;">
+        <h3 style="margin:0 0 10px;font-size:14.5px;">Software Stack by Level &amp; Why Each Tool Gives the Upper Hand</h3>
+        <div style="overflow-x:auto;">
+          <table class="data-table" style="font-family:inherit;">
+            <thead><tr><th>Architecture Level</th><th>Recommended Software</th><th>Why It Gives the Upper Hand</th></tr></thead>
+            <tbody>
+              ${pl.softwareLevels.map(sw => `<tr>
+                <td><span class="badge b-neutral">${escHtml(sw.level)}</span></td>
+                <td><strong>${escHtml(sw.pick)}</strong></td>
+                <td style="white-space:normal;color:var(--text-sec);">${escHtml(sw.whyUpperHand)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sup-box">
+        <h3 style="margin:0 0 10px;font-size:15px;">Architecture Superiority: Why Pick This vs. Alternatives</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13.5px;line-height:1.55;">
+          <div>
+            <div style="font-size:11px;font-weight:800;color:var(--ok);text-transform:uppercase;">Superior Over</div>
+            <strong>${escHtml(pl.superiority.beats)}</strong>
+            <div style="color:var(--text-sec);margin-top:3px;">${escHtml(pl.superiority.whySuperior)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:800;color:var(--warn);text-transform:uppercase;">When a Rival Architecture Wins</div>
+            <div style="color:var(--text-sec);margin-top:3px;">${escHtml(pl.superiority.beatenBy)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:800;color:var(--accent);text-transform:uppercase;">10-Yr Principal Rule of Thumb</div>
+            <div style="color:var(--text-main);font-weight:600;margin-top:3px;">${escHtml(pl.superiority.ruleOfThumb)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="course-two-col">
+        <div class="stat-card pro-card">
+          <h3 style="margin:0 0 8px;font-size:14.5px;color:var(--ok);">Strengths &amp; Architectural Advantages</h3>
+          <ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.6;color:var(--text-sec);">
+            ${pl.pros.map(x => `<li>${escHtml(x)}</li>`).join('')}
+          </ul>
+        </div>
+        <div class="stat-card con-card">
+          <h3 style="margin:0 0 8px;font-size:14.5px;color:var(--err);">Trade-Offs, Failure Modes &amp; Risks</h3>
+          <ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.6;color:var(--text-sec);">
+            ${pl.cons.map(x => `<li>${escHtml(x)}</li>`).join('')}
+          </ul>
+        </div>
+      </div>
+
+      <div class="stat-card" style="margin-bottom:16px;">
+        <h3 style="margin:0 0 10px;font-size:14.5px;">Production Tips &amp; War-Story Lessons</h3>
+        ${pl.tips.map((t, i) => `<div class="tip-item"><div class="tip-num">${i + 1}</div><div>${formatInlineProse(t)}</div></div>`).join('')}
+      </div>
+
+      <div class="stat-card">
+        <h3 style="margin:0 0 8px;font-size:14.5px;">Personal Architecture Notes (Saved Locally)</h3>
+        <textarea id="course-note-input" class="ui-input" rows="3" style="width:100%;resize:vertical;" placeholder="Save system design notes, trade-offs, or interview talking points for ${plNumBadge(pl)}...">${escHtml(note)}</textarea>
+      </div>
+    `;
+  }
+
   function renderCourseLesson() {
     const pl = currentPl();
     const mod = MOD_MAP[pl.moduleId];
     const trk = plTrack(pl);
     const isDone = !!state.course.completed[pl.id];
     const isBmk = !!state.course.bookmarks[pl.id];
-    const stageIdx = Math.min(courseUi.selectedStage || 0, pl.diagram.stages.length - 1);
-    const selStage = pl.diagram.stages[stageIdx];
+    const nodeKey = String(courseUi.selectedNode ?? courseUi.selectedStage ?? '0');
+    const stageIdx = nodeKey === 'dlq' || nodeKey === 'insights' ? -1 : Math.min(Number(nodeKey) || 0, pl.diagram.stages.length - 1);
+    const selStage = stageIdx >= 0 ? pl.diagram.stages[stageIdx] : null;
     const note = state.course.notes[pl.id] || '';
     const mermaidText = toMermaidSource(pl);
     const trkTag = trk === 'devops' ? 'DevOps 10yr Architect' : 'Data Engineering';
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 760;
+
+    if (isMobile) {
+      return `
+        <div class="container-xl">
+          <div class="mob-course-head">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span class="badge ${trk === 'devops' ? 'b-python' : 'b-sql'}">${trk === 'devops' ? 'DevOps' : 'Data Eng'} · ${plNumBadge(pl)} · ${escHtml(pl.latencyTier)}</span>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button id="btn-pl-bookmark" class="btn btn-sm">${isBmk ? '★' : '☆'}</button>
+                <button id="btn-pl-complete" class="btn btn-sm ${isDone ? '' : 'btn-primary'}">${isDone ? 'Done ✓' : 'Complete'}</button>
+              </div>
+            </div>
+            <h1 class="mob-course-title">${escHtml(pl.title)}</h1>
+            <div style="font-size:12.5px;color:var(--text-muted);">Tap any box below to inspect knowledge, recovery &amp; company tips, or open <strong>Fullscreen Diagram</strong> above.</div>
+          </div>
+
+          <div class="diagram-card" style="margin-bottom:12px;">
+            <div class="svg-diagram-wrap">
+              ${renderPipelineSvg(pl, nodeKey, { stack: true })}
+            </div>
+          </div>
+
+          <button id="btn-toggle-mob-details" class="btn" style="width:100%;margin-bottom:12px;">
+            ${courseUi.showMobDetails ? 'Hide Written Reference Tables &amp; Notes' : 'Show Full Reference Tables, Mermaid &amp; Notes'}
+          </button>
+          ${courseUi.showMobDetails ? `
+            <div class="stat-card" style="margin-bottom:12px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                <button id="btn-pl-compare" class="btn btn-sm">Compare Against...</button>
+                <button id="btn-toggle-mermaid" class="btn btn-sm">${courseUi.showMermaid ? 'Hide Mermaid' : 'Mermaid Source'}</button>
+                <button id="btn-copy-mermaid" class="btn btn-sm">Copy Mermaid</button>
+              </div>
+              ${courseUi.showMermaid ? `<pre class="code-block">${escHtml(mermaidText)}</pre>` : ''}
+              <p style="margin:0;font-size:13.5px;color:var(--text-sec);">${escHtml(pl.tagline)}</p>
+            </div>
+            ${renderCourseExtrasHtml(pl, stageIdx >= 0 ? stageIdx : 0, note)}
+          ` : ''}
+        </div>
+      `;
+    }
 
     return `
       <div class="container-xl">
@@ -1421,105 +1797,23 @@
             </div>
           </div>
           <div class="svg-diagram-wrap">
-            ${renderPipelineSvg(pl, stageIdx)}
+            ${renderPipelineSvg(pl, nodeKey)}
           </div>
           ${courseUi.showMermaid ? `<pre class="code-block" style="margin:0;border-left:0;border-right:0;border-radius:0;">${escHtml(mermaidText)}</pre>` : ''}
           <div class="stage-detail-bar">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span class="badge b-sql">Stage ${stageIdx + 1}: ${escHtml(selStage.layer)}</span>
-              <strong style="font-size:14px;">${escHtml(selStage.name)}</strong>
-              <code style="font-size:12px;">${escHtml(selStage.tech)}</code>
-            </div>
-            <div style="font-size:13.5px;color:var(--text-sec);line-height:1.55;">${escHtml(selStage.detail)}</div>
+            ${nodeKey === 'dlq'
+              ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="badge b-medium">Recovery &amp; DLQ Path</span><strong>Failure Handling &amp; Rollback</strong></div><div style="font-size:13.5px;color:var(--text-sec);">${escHtml(pl.diagram.altPath)}</div>`
+              : `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="badge b-sql">Stage ${stageIdx + 1}: ${escHtml(selStage.layer)}</span>
+                  <strong style="font-size:14px;">${escHtml(selStage.name)}</strong>
+                  <code style="font-size:12px;">${escHtml(selStage.tech)}</code>
+                </div>
+                <div style="font-size:13.5px;color:var(--text-sec);line-height:1.55;">${escHtml(selStage.detail)}</div>`
+            }
           </div>
         </div>
 
-        <div class="course-two-col">
-          <div class="stat-card">
-            <h3 style="margin:0 0 10px;font-size:14.5px;">Real Companies &amp; Production Deployments</h3>
-            ${pl.companies.map(c => `<div style="margin-bottom:10px;padding:9px 11px;border-radius:8px;background:${c.spotlight ? 'var(--accent-soft)' : 'var(--bg-subtle)'};border:1px solid var(--border);">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <strong style="font-size:13.5px;color:var(--text-main);">${escHtml(c.name)}</strong>
-                ${c.spotlight ? `<span class="badge b-easy">Primary Spotlight</span>` : ''}
-              </div>
-              <div style="font-size:13px;color:var(--text-sec);margin-top:3px;line-height:1.5;">${escHtml(c.role)}</div>
-            </div>`).join('')}
-            <div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Engineering Blogs &amp; Architecture References</div>
-            <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6;">
-              ${pl.articles.map(a => `<li><a href="${escHtml(a.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">${escHtml(a.title)}</a> <span style="color:var(--text-muted);">(${escHtml(a.outlet)})</span></li>`).join('')}
-            </ul>
-          </div>
-
-          <div class="stat-card">
-            <h3 style="margin:0 0 10px;font-size:14.5px;">Complete End-to-End Flow Breakdown</h3>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${pl.diagram.stages.map((s, idx) => `<div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:6px 8px;border-radius:6px;background:${idx === stageIdx ? 'var(--accent-soft)' : 'transparent'};cursor:pointer;" data-stage-idx="${idx}">
-                <span class="badge b-neutral mono" style="flex-shrink:0;">${idx + 1}. ${escHtml(s.layer)}</span>
-                <div><strong>${escHtml(s.name)}</strong> (<span class="mono" style="font-size:11.5px;color:var(--py-accent);">${escHtml(s.tech)}</span>) &mdash; <span style="color:var(--text-sec);">${escHtml(s.detail)}</span></div>
-              </div>`).join('')}
-            </div>
-          </div>
-        </div>
-
-        <div class="stat-card" style="margin-bottom:16px;">
-          <h3 style="margin:0 0 10px;font-size:14.5px;">Software Stack by Level &amp; Why Each Tool Gives the Upper Hand</h3>
-          <div style="overflow-x:auto;">
-            <table class="data-table" style="font-family:inherit;">
-              <thead><tr><th>Architecture Level</th><th>Recommended Software</th><th>Why It Gives the Upper Hand</th></tr></thead>
-              <tbody>
-                ${pl.softwareLevels.map(sw => `<tr>
-                  <td><span class="badge b-neutral">${escHtml(sw.level)}</span></td>
-                  <td><strong>${escHtml(sw.pick)}</strong></td>
-                  <td style="white-space:normal;color:var(--text-sec);">${escHtml(sw.whyUpperHand)}</td>
-                </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="sup-box">
-          <h3 style="margin:0 0 10px;font-size:15px;">Architecture Superiority: Why Pick This vs. Alternatives</h3>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13.5px;line-height:1.55;">
-            <div>
-              <div style="font-size:11px;font-weight:800;color:var(--ok);text-transform:uppercase;">Superior Over</div>
-              <strong>${escHtml(pl.superiority.beats)}</strong>
-              <div style="color:var(--text-sec);margin-top:3px;">${escHtml(pl.superiority.whySuperior)}</div>
-            </div>
-            <div>
-              <div style="font-size:11px;font-weight:800;color:var(--warn);text-transform:uppercase;">When a Rival Architecture Wins</div>
-              <div style="color:var(--text-sec);margin-top:3px;">${escHtml(pl.superiority.beatenBy)}</div>
-            </div>
-            <div>
-              <div style="font-size:11px;font-weight:800;color:var(--accent);text-transform:uppercase;">10-Yr Principal Rule of Thumb</div>
-              <div style="color:var(--text-main);font-weight:600;margin-top:3px;">${escHtml(pl.superiority.ruleOfThumb)}</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="course-two-col">
-          <div class="stat-card pro-card">
-            <h3 style="margin:0 0 8px;font-size:14.5px;color:var(--ok);">Strengths &amp; Architectural Advantages</h3>
-            <ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.6;color:var(--text-sec);">
-              ${pl.pros.map(x => `<li>${escHtml(x)}</li>`).join('')}
-            </ul>
-          </div>
-          <div class="stat-card con-card">
-            <h3 style="margin:0 0 8px;font-size:14.5px;color:var(--err);">Trade-Offs, Failure Modes &amp; Risks</h3>
-            <ul style="margin:0;padding-left:18px;font-size:13.5px;line-height:1.6;color:var(--text-sec);">
-              ${pl.cons.map(x => `<li>${escHtml(x)}</li>`).join('')}
-            </ul>
-          </div>
-        </div>
-
-        <div class="stat-card" style="margin-bottom:16px;">
-          <h3 style="margin:0 0 10px;font-size:14.5px;">Production Tips &amp; War-Story Lessons</h3>
-          ${pl.tips.map((t, i) => `<div class="tip-item"><div class="tip-num">${i + 1}</div><div>${formatInlineProse(t)}</div></div>`).join('')}
-        </div>
-
-        <div class="stat-card">
-          <h3 style="margin:0 0 8px;font-size:14.5px;">Personal Architecture Notes (Saved Locally)</h3>
-          <textarea id="course-note-input" class="ui-input" rows="3" style="width:100%;resize:vertical;" placeholder="Save system design notes, trade-offs, or interview talking points for ${plNumBadge(pl)}...">${escHtml(note)}</textarea>
-        </div>
+        ${renderCourseExtrasHtml(pl, stageIdx >= 0 ? stageIdx : 0, note)}
       </div>
     `;
   }
@@ -1646,13 +1940,29 @@
     `;
   }
 
+  function syncCourseKnowledgeDialog() {
+    const dlg = document.getElementById('course-k-dialog');
+    if (!dlg) return;
+    const show = state.course.activeTab === 'lesson' && typeof window !== 'undefined' && window.innerWidth <= 760;
+    dlg.classList.toggle('active', show);
+    dlg.classList.toggle('minimized', !!courseUi.dialogMin);
+    if (show) {
+      dlg.innerHTML = renderKnowledgeDialogHtml(currentPl(), courseUi.selectedNode, courseUi.dialogMin);
+    } else {
+      dlg.innerHTML = '';
+    }
+  }
+
   function renderCourseMain() {
     document.querySelectorAll('[data-ctab]').forEach(b => b.classList.toggle('active', b.dataset.ctab === state.course.activeTab));
     document.getElementById('course-nav-actions').style.display = state.course.activeTab === 'lesson' ? 'flex' : 'none';
     const body = document.getElementById('course-body');
+    const prevScroll = body.scrollTop;
     if (state.course.activeTab === 'compare') body.innerHTML = renderCourseComparator();
     else if (state.course.activeTab === 'advisor') body.innerHTML = renderCourseAdvisor();
     else body.innerHTML = renderCourseLesson();
+    body.scrollTop = prevScroll;
+    syncCourseKnowledgeDialog();
   }
 
   function renderCourseAll() {
@@ -1665,6 +1975,8 @@
     state.course.activePlId = plId;
     state.course.activeTab = 'lesson';
     courseUi.selectedStage = 0;
+    courseUi.selectedNode = '0';
+    courseUi.showMobDetails = false;
     if (window.innerWidth <= 960) {
       state.sidebarCollapsed = true;
       const sb = document.getElementById('course-sidebar');
@@ -2065,7 +2377,7 @@
         <p class="reel-tagline">${escHtml(pl.tagline)}</p>
       </div>
       <div class="reel-diagram-box">
-        ${renderPipelineSvg(pl, -1, { compact: true })}
+        ${renderPipelineSvg(pl, -1, { stack: true })}
       </div>
       <div>
         <div class="reel-rule-box">
@@ -2134,11 +2446,17 @@
       const threshold = Math.min(95, Math.max(68, card.clientWidth * 0.25));
       if (!cancelled && decided === 'horiz' && Math.abs(curX) >= threshold) {
         const dir = curX > 0 ? 'right' : 'left';
+        reelsUi.justSwiped = true;
+        setTimeout(() => { reelsUi.justSwiped = false; }, 120);
         card.style.transition = 'transform 0.21s ease-out, opacity 0.2s ease-out';
         card.style.transform = `translate3d(${dir === 'right' ? 540 : -540}px, 36px, 0) rotate(${dir === 'right' ? 18 : -18}deg)`;
         card.style.opacity = '0';
         setTimeout(() => swipeReel(dir), 185);
       } else {
+        if (decided === 'horiz') {
+          reelsUi.justSwiped = true;
+          setTimeout(() => { reelsUi.justSwiped = false; }, 120);
+        }
         resetTransform();
       }
     };
@@ -2298,23 +2616,76 @@
     showToast(`Undid swipe on ${plNumBadge(PL_MAP[snap.plId])}`);
   }
 
-  function toggleReelsFullscreen(forceVal) {
-    const next = typeof forceVal === 'boolean' ? forceVal : !document.body.classList.contains('reels-immersive');
-    document.body.classList.toggle('reels-immersive', next);
-    if (!next && document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    } else if (next && !window.AndroidBridge && document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen().catch(() => {});
+  function renderFullscreenDiagram() {
+    const ov = document.getElementById('diagram-fullscreen-overlay');
+    if (!ov) return;
+    ov.classList.toggle('open', !!fsUi.open);
+    if (!fsUi.open) return;
+
+    const pl = PL_MAP[fsUi.plId] || currentPl();
+    fsUi.plId = pl.id;
+    const isDev = plTrack(pl) === 'devops';
+    const badge = document.getElementById('fs-diag-badge');
+    const title = document.getElementById('fs-diag-title');
+    const markBtn = document.getElementById('btn-fs-mark');
+    const canvas = document.getElementById('fs-diag-canvas');
+    const dlg = document.getElementById('fs-k-dialog');
+    const scroller = document.getElementById('fs-diag-scroll');
+
+    const prevTop = scroller ? scroller.scrollTop : 0;
+    if (badge) {
+      badge.className = `badge ${isDev ? 'b-python' : 'b-sql'}`;
+      badge.textContent = plNumBadge(pl);
     }
+    if (title) title.textContent = pl.title;
+    const done = !!state.course.completed[pl.id] || !!(state.reels.learned || {})[pl.id];
+    if (markBtn) {
+      markBtn.className = `btn btn-sm ${done ? 'btn-primary' : ''}`;
+      markBtn.textContent = done ? 'Learned ✓' : '✓ Mark Learned';
+    }
+    if (canvas) canvas.innerHTML = renderPipelineSvg(pl, fsUi.nodeKey, { stack: true });
+    if (scroller) scroller.scrollTop = prevTop;
+    if (dlg) {
+      dlg.classList.toggle('minimized', !!fsUi.dialogMin);
+      dlg.innerHTML = renderKnowledgeDialogHtml(pl, fsUi.nodeKey, fsUi.dialogMin);
+    }
+  }
+
+  function openDiagramFullscreen(plId, startNode = '0') {
+    const pl = (plId && PL_MAP[plId]) || currentPl();
+    if (!pl) return;
+    fsUi.open = true;
+    fsUi.plId = pl.id;
+    fsUi.nodeKey = String(startNode ?? '0');
+    fsUi.dialogMin = false;
+    renderFullscreenDiagram();
+    const scroller = document.getElementById('fs-diag-scroll');
+    if (scroller) scroller.scrollTop = 0;
     const fsBtn = document.getElementById('btn-reels-fullscreen');
-    if (fsBtn) fsBtn.textContent = next ? '\u2715 Exit Full' : '\u26F6 Fullscreen';
+    if (fsBtn) fsBtn.textContent = '\u26F6 Fullscreen';
+  }
+
+  function closeDiagramFullscreen() {
+    fsUi.open = false;
+    document.body.classList.remove('reels-immersive');
+    const ov = document.getElementById('diagram-fullscreen-overlay');
+    if (ov) ov.classList.remove('open');
+    const fsBtn = document.getElementById('btn-reels-fullscreen');
+    if (fsBtn) fsBtn.textContent = '\u26F6 Fullscreen';
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function toggleReelsFullscreen(forceVal) {
+    const next = typeof forceVal === 'boolean' ? forceVal : !fsUi.open;
+    if (next) openDiagramFullscreen(reelsUi.currentPlId || state.course.activePlId, '0');
+    else closeDiagramFullscreen();
   }
 
   function switchView(viewName) {
     state.activeView = viewName;
-    if (viewName !== 'reels' && document.body.classList.contains('reels-immersive')) {
-      toggleReelsFullscreen(false);
-    }
+    if (fsUi.open) closeDiagramFullscreen();
     document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.view === viewName));
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${viewName}`));
     if (viewName === 'playground') renderPgSidebar();
@@ -2360,6 +2731,7 @@
       applyTheme(e.target.value);
       if (state.activeView === 'course') renderCourseMain();
       if (state.activeView === 'reels') renderReelsView();
+      if (fsUi.open) renderFullscreenDiagram();
       persistNow(true);
     });
 
@@ -2661,7 +3033,16 @@
       state.reels.deck = (trk === 'de' || trk === 'devops') ? trk : 'smart';
       reelsUi.currentPlId = currentPl().id;
       switchView('reels');
-      toggleReelsFullscreen(true);
+    });
+
+    document.getElementById('btn-course-fullscreen')?.addEventListener('click', () => {
+      openDiagramFullscreen(currentPl().id, courseUi.selectedNode || '0');
+    });
+
+    document.getElementById('arena-mobile-q-ref')?.addEventListener('click', (e) => {
+      if (e.target.closest('#btn-mob-ref-hints')) {
+        document.querySelector('[data-mob-arena="problem"]')?.click();
+      }
     });
 
     document.getElementById('course-search').addEventListener('input', (e) => { courseUi.search = e.target.value; renderCourseSidebar(); });
@@ -2723,32 +3104,104 @@
         reelsUi.sessionSkipped.clear();
         renderReelsView();
         persistNow();
-      } else if (e.target.id === 'btn-reels-reset-deck') {
+        return;
+      }
+      if (e.target.id === 'btn-reels-reset-deck') {
         reelsUi.sessionSkipped.clear();
         state.reels.learned = {};
         renderReelsView();
         persistNow(true);
+        return;
+      }
+      const stEl = e.target.closest('[data-stage-idx]');
+      if (stEl && !reelsUi.justSwiped && reelsUi.currentPlId) {
+        openDiagramFullscreen(reelsUi.currentPlId, stEl.dataset.stageIdx);
       }
     });
 
+    // Diagram Fullscreen Overlay + Shared Docked Knowledge Dialog Events
+    document.getElementById('btn-fs-exit')?.addEventListener('click', closeDiagramFullscreen);
+    document.getElementById('fs-diag-canvas')?.addEventListener('click', (e) => {
+      const stEl = e.target.closest('[data-stage-idx]');
+      if (stEl) {
+        fsUi.nodeKey = stEl.dataset.stageIdx;
+        renderFullscreenDiagram();
+      }
+    });
+    document.getElementById('btn-fs-mark')?.addEventListener('click', () => {
+      const pl = PL_MAP[fsUi.plId] || currentPl();
+      if (!pl) return;
+      const nowIso = new Date().toISOString();
+      if (state.course.completed[pl.id]) {
+        delete state.course.completed[pl.id];
+        showToast(`Marked ${plNumBadge(pl)} unread`);
+      } else {
+        state.course.completed[pl.id] = nowIso;
+        if (!(state.reels.learned || {})[pl.id]) {
+          state.reels.learned[pl.id] = { at: nowIso, box: 1 };
+          state.reels.xp = (state.reels.xp || 0) + 15;
+        }
+        showToast(`Marked ${plNumBadge(pl)} learned ✓`);
+      }
+      persistNow(true);
+      syncAndroidWidget();
+      renderFullscreenDiagram();
+      renderCourseSidebar();
+      if (state.activeView === 'reels') renderReelsView();
+    });
+
+    const wireKDialog = (dlgId, getPl, getKey, setKey, getMin, setMin, rerender) => {
+      document.getElementById(dlgId)?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-kact]');
+        if (!btn) return;
+        const pl = getPl();
+        if (!pl) return;
+        const act = btn.dataset.kact;
+        if (act === 'prev') setKey(stepDiagramNode(pl, getKey(), -1));
+        else if (act === 'next') setKey(stepDiagramNode(pl, getKey(), 1));
+        else if (act === 'min') setMin(!getMin());
+        rerender();
+      });
+    };
+
+    wireKDialog(
+      'course-k-dialog',
+      currentPl,
+      () => courseUi.selectedNode,
+      (k) => { courseUi.selectedNode = k; if (/^\d+$/.test(k)) courseUi.selectedStage = Number(k); },
+      () => courseUi.dialogMin,
+      (v) => { courseUi.dialogMin = v; },
+      renderCourseMain
+    );
+    wireKDialog(
+      'fs-k-dialog',
+      () => PL_MAP[fsUi.plId] || currentPl(),
+      () => fsUi.nodeKey,
+      (k) => { fsUi.nodeKey = k; },
+      () => fsUi.dialogMin,
+      (v) => { fsUi.dialogMin = v; },
+      renderFullscreenDiagram
+    );
+
     window.addEventListener('keydown', (e) => {
+      if (fsUi.open && e.key === 'Escape') {
+        closeDiagramFullscreen();
+        return;
+      }
       if (state.activeView !== 'reels') return;
       const tag = (e.target?.tagName || '').toUpperCase();
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowRight') { e.preventDefault(); animateAndSwipeReel('right'); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); animateAndSwipeReel('left'); }
       else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); undoReelSwipe(); }
-      else if (e.key === 'Escape' && document.body.classList.contains('reels-immersive')) {
-        toggleReelsFullscreen(false);
-      }
     });
 
-    let resizeCompactFlag = window.innerWidth <= 720;
+    let resizeCompactFlag = window.innerWidth <= 760;
     let resizeTimer = null;
     window.addEventListener('resize', () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        const nowCompact = window.innerWidth <= 720;
+        const nowCompact = window.innerWidth <= 760;
         if (nowCompact !== resizeCompactFlag) {
           resizeCompactFlag = nowCompact;
           if (state.activeView === 'course' && state.course.activeTab === 'lesson') renderCourseMain();
@@ -2760,7 +3213,15 @@
     courseBody.addEventListener('click', (e) => {
       const stageEl = e.target.closest('[data-stage-idx]');
       if (stageEl) {
-        courseUi.selectedStage = Number(stageEl.dataset.stageIdx) || 0;
+        const raw = stageEl.dataset.stageIdx;
+        courseUi.selectedNode = raw;
+        if (/^\d+$/.test(raw)) courseUi.selectedStage = Number(raw);
+        renderCourseMain();
+        return;
+      }
+      const mobDetBtn = e.target.closest('#btn-toggle-mob-details');
+      if (mobDetBtn) {
+        courseUi.showMobDetails = !courseUi.showMobDetails;
         renderCourseMain();
         return;
       }
@@ -2976,7 +3437,6 @@
       } else {
         reelsUi.currentPlId = topicId;
         switchView('reels');
-        toggleReelsFullscreen(true);
       }
       return true;
     };

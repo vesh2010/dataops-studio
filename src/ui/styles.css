@@ -518,14 +518,68 @@ body.reels-immersive .reels-shell { padding-top: 6px; padding-bottom: calc(8px +
 .reel-title { margin: 2px 0 0; font-size: clamp(16px, 2.3vh, 20px); font-weight: 800; line-height: 1.24; color: var(--text-main); letter-spacing: -0.02em; }
 .reel-tagline { margin: 0; font-size: clamp(12px, 1.55vh, 13.5px); line-height: 1.42; color: var(--text-sec); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .reel-diagram-box {
-  flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
-  background: var(--bg-app); border: 1px solid var(--border); border-radius: 11px; padding: 6px; overflow: hidden;
+  flex: 1; min-height: 0; display: block;
+  background: var(--bg-app); border: 1px solid var(--border); border-radius: 11px; padding: 8px;
+  overflow-y: auto; overflow-x: hidden; touch-action: pan-y;
 }
-.reel-diagram-box svg { width: 100%; height: 100%; max-height: 100%; min-width: 0 !important; object-fit: contain; }
+.reel-diagram-box svg { width: 100%; height: auto; min-width: 0 !important; display: block; }
 .reel-rule-box {
   background: var(--bg-subtle); border: 1px solid var(--border); border-left: 4px solid var(--accent);
-  border-radius: 8px; padding: 8px 10px; font-size: clamp(11.5px, 1.45vh, 12.8px); line-height: 1.38; color: var(--text-main); flex-shrink: 0;
+  border-radius: 8px; padding: 8px 10px; font-size: clamp(12.5px, 1.5vh, 13.5px); line-height: 1.42; color: var(--text-main); flex-shrink: 0;
 }
+
+/* Mobile Current Question Reference inside Code & Output */
+.mobile-q-ref {
+  display: none; background: var(--bg-panel); border: 1px solid var(--accent); border-left: 4px solid var(--accent);
+  border-radius: 10px; padding: 12px 13px; flex-shrink: 0; font-size: 14px; line-height: 1.55; color: var(--text-main);
+}
+.mobile-q-ref-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.mobile-q-ref-title { font-size: 15.5px; font-weight: 800; margin: 0 0 5px; color: var(--text-main); }
+.mobile-q-ref-prompt { font-size: 14px; line-height: 1.55; color: var(--text-sec); }
+.mobile-q-ref-prompt code { background: var(--bg-muted); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; border: 1px solid var(--border); }
+.mobile-q-ref-cols { margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text-muted); word-break: break-word; }
+
+/* Docked Interactive Diagram Knowledge Dialog + Fullscreen Overlay */
+.k-dialog {
+  background: var(--bg-panel); border-top: 2px solid var(--accent);
+  box-shadow: 0 -8px 26px rgba(15, 23, 42, 0.22);
+  padding: 11px 14px 13px; display: flex; flex-direction: column; gap: 7px;
+  flex-shrink: 0; max-height: 40vh; overflow-y: auto; z-index: 25;
+}
+.k-dialog.minimized { max-height: none; overflow: hidden; padding: 9px 14px; }
+.k-dialog.minimized .k-dialog-body { display: none; }
+.course-k-dialog { display: none; }
+.k-dialog-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.k-dialog-title-wrap { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.k-dialog-title { font-size: 15.5px; font-weight: 800; line-height: 1.25; color: var(--text-main); }
+.k-dialog-btns { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.k-dialog-btns .btn { white-space: nowrap; }
+.k-dialog-body { display: flex; flex-direction: column; gap: 7px; font-size: 14px; line-height: 1.5; color: var(--text-sec); }
+.k-dialog-callout {
+  background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 13px; line-height: 1.45; color: var(--text-main);
+}
+
+.diag-fs-overlay {
+  position: fixed; inset: 0; z-index: 95; background: var(--bg-app);
+  display: none; flex-direction: column;
+  padding-top: var(--safe-t); padding-bottom: var(--safe-b); padding-left: var(--safe-l); padding-right: var(--safe-r);
+}
+.diag-fs-overlay.open { display: flex; }
+.diag-fs-header {
+  height: 48px; flex: 0 0 48px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px;
+}
+.diag-fs-title { font-size: 14.5px; font-weight: 800; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diag-fs-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 12px 18px; }
+.diag-fs-canvas { max-width: 560px; margin: 0 auto; }
+.diag-fs-canvas svg.svg-diagram { width: 100%; min-width: 0 !important; max-width: 100%; height: auto; display: block; }
+
+.mob-course-head {
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: 11px;
+  padding: 11px 13px; margin-bottom: 10px; box-shadow: var(--shadow-sm);
+}
+.mob-course-title { margin: 5px 0 8px; font-size: 17.5px; font-weight: 800; line-height: 1.28; color: var(--text-main); }
 .reel-swipe-hint {
   display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--text-muted); flex-shrink: 0;
 }
@@ -644,17 +698,46 @@ body.reels-immersive .reels-shell { padding-top: 6px; padding-bottom: calc(8px +
   .mobile-subswitch { display: flex; }
   .arena-main { flex-direction: column; }
   #arena-left, #arena-right { display: none; width: 100% !important; max-width: 100% !important; min-width: 0 !important; flex: 1 !important; height: auto !important; border: 0 !important; }
-  #arena-left.mobile-pane-active, #arena-right.mobile-pane-active { display: flex; }
+  #arena-left.mobile-pane-active { display: flex; }
+  #arena-right.mobile-pane-active {
+    display: flex; overflow-y: auto; overflow-x: hidden; gap: 10px; padding: 8px 10px 22px; background: var(--bg-app);
+  }
+  #arena-right .editor-panel {
+    flex: 0 0 auto; min-height: 245px; height: 245px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  }
+  #arena-right .editor-gutter,
+  #arena-right .editor-highlight,
+  #arena-right textarea.code-input { font-size: 14px; line-height: 21px; }
+  #arena-right .output-panel {
+    flex: 0 0 auto; height: auto; min-height: 160px; max-height: 360px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  }
+  #arena-right .output-body { font-size: 13.5px; }
+  .mobile-q-ref { display: block; }
 
   .course-body { padding: 12px 12px 24px; }
   .course-subnav { padding: 6px 10px; }
   .page-scroll { padding: 14px 12px; }
   .problem-scroll { min-width: 0; overflow-x: hidden; padding: 14px 12px 24px; }
+  .problem-title { font-size: 19px; }
+  .problem-prompt { font-size: 15px; line-height: 1.6; }
+  .assist-body { font-size: 14.5px; }
   .course-two-col { grid-template-columns: 1fr; }
   .svg-diagram { min-width: 0; width: 100%; }
   .svg-diagram-wrap { padding: 8px; overflow-x: hidden; }
   .pane-right { min-width: 0; }
   .toast { bottom: calc(54px + var(--safe-b)); right: 12px; }
+}
+
+@media (max-width: 760px) {
+  .course-k-dialog.active { display: flex; }
+  .course-body { padding: 10px 10px 16px; }
+  .course-subnav .btn-sm { padding: 5px 8px; font-size: 12px; }
+  .svg-diagram-wrap { padding: 8px 6px; }
+  .reels-shell { padding: 6px 10px 8px; gap: 6px; }
+  .reel-card { padding: 12px 12px; border-radius: 14px; gap: 6px; }
+  .reel-title { font-size: 17px; }
+  .reel-tagline { font-size: 13px; }
+  .reel-rule-box { font-size: 12.5px; padding: 7px 9px; }
 }
 
 @media (max-width: 540px) {
@@ -665,6 +748,7 @@ body.reels-immersive .reels-shell { padding-top: 6px; padding-bottom: calc(8px +
   #theme-select { max-width: 74px; font-size: 10.5px; padding: 3px 4px; }
   .nav-tab { font-size: 10.5px; padding: 7px 2px; }
 }
+
 
 
 

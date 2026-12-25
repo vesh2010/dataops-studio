@@ -179,6 +179,8 @@
               <div class="status-banner status-info">Write your query or function above, then press <strong>Run</strong> or <strong>Submit &amp; Check</strong>.</div>
             </div>
           </div>
+
+          <div id="arena-mobile-q-ref" class="mobile-q-ref" aria-label="Current Question Reference"></div>
         </div>
       </div>
     </section>
@@ -319,13 +321,15 @@
             <button class="subtab" data-ctab="compare">Head-to-Head Comparator</button>
             <button class="subtab" data-ctab="advisor">Workload Advisor &amp; Tips</button>
           </div>
-          <div id="course-nav-actions" style="display:flex;gap:6px;align-items:center;">
-            <button id="btn-open-reels-from-course" class="btn btn-sm btn-py" title="Open Portrait Swipe Cards">&#9889; Swipe Mode</button>
+          <div id="course-nav-actions" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="btn-course-fullscreen" class="btn btn-sm btn-primary" title="Open Fullscreen Scrollable Diagram">&#x26F6; Fullscreen Diagram</button>
+            <button id="btn-open-reels-from-course" class="btn btn-sm btn-py" title="Open Portrait Swipe Cards">&#9889; Swipe</button>
             <button id="btn-course-prev" class="btn btn-sm">&larr; Prev</button>
             <button id="btn-course-next" class="btn btn-sm">Next &rarr;</button>
           </div>
         </div>
         <div id="course-body" class="course-body"></div>
+        <div id="course-k-dialog" class="k-dialog course-k-dialog"></div>
       </div>
     </section>
 
@@ -376,6 +380,24 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- Diagram-Only Fullscreen Interactive Knowledge Viewer -->
+<div id="diagram-fullscreen-overlay" class="diag-fs-overlay" role="dialog" aria-modal="true" aria-label="Fullscreen Architecture Diagram">
+  <div class="diag-fs-header">
+    <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+      <span id="fs-diag-badge" class="badge b-sql">#1</span>
+      <strong id="fs-diag-title" class="diag-fs-title">Architecture Diagram</strong>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+      <button id="btn-fs-mark" class="btn btn-sm">&#10003; Learned</button>
+      <button id="btn-fs-exit" class="btn btn-sm btn-primary">&#x2715; Exit Fullscreen</button>
+    </div>
+  </div>
+  <div id="fs-diag-scroll" class="diag-fs-scroll">
+    <div id="fs-diag-canvas" class="diag-fs-canvas"></div>
+  </div>
+  <div id="fs-k-dialog" class="k-dialog"></div>
 </div>
 
 <!-- End-of-Session / Achievement Modal -->

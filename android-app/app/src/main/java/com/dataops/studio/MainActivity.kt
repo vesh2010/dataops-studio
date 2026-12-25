@@ -145,6 +145,12 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript(
                     """
                     (function(){
+                      var fsOv = document.getElementById('diagram-fullscreen-overlay');
+                      if (fsOv && fsOv.classList.contains('open')) {
+                        var exitBtn = document.getElementById('btn-fs-exit');
+                        if (exitBtn) exitBtn.click();
+                        return 'handled';
+                      }
                       var modal = document.getElementById('modal-backdrop');
                       if (modal && modal.classList.contains('open')) { modal.classList.remove('open'); return 'handled'; }
                       if (document.body.classList.contains('reels-immersive')) {
